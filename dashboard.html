@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Virtual Try-On Studio — Relighting &amp; Promo Reel</title>
+<style>
+:root{--bg:#17101f;--panel:#241733;--panel2:#2e1f42;--ink:#f6eefc;--mut:#c4a9dd;--acc:#ff5c8a;--acc2:#ffb84d;--line:#4a3570}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:radial-gradient(900px 500px at 85% -10%,#5b2450,transparent),var(--bg);color:var(--ink)}
+header{padding:20px 26px 6px}h1{margin:0;font-size:28px}h1 span{color:var(--acc)}p.sub{color:var(--mut);margin:6px 0}
+.wrap{display:grid;grid-template-columns:400px 1fr 340px;gap:16px;padding:16px 22px 26px}@media(max-width:1100px){.wrap{grid-template-columns:1fr}}
+.card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{margin:0 0 10px;font-size:16px;letter-spacing:.04em;text-transform:uppercase;color:var(--acc2)}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:9px;border-radius:9px;border:1px solid var(--line);background:#180f28;color:var(--ink)}
+input[type=range]{padding:0}input[type=file]{font-size:12px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{background:linear-gradient(90deg,var(--acc),#ff8a5c);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;margin:8px 6px 0 0}
+button.ghost{background:transparent;border:1px solid var(--acc);color:var(--acc)}
+.chips button{background:#180f28;border:1px solid var(--line);color:var(--ink);font-weight:600;padding:7px 10px}
+.chips button.on{border-color:var(--acc);color:var(--acc)}
+canvas{width:100%;max-width:540px;aspect-ratio:4/5;display:block;margin:auto;border-radius:14px;border:1px solid var(--line);background:#000}
+.note{font-size:12.5px;color:var(--mut);line-height:1.5}.badge{display:inline-block;background:#3a2358;border:1px solid var(--line);border-radius:99px;padding:2px 9px;font-size:11px;color:var(--acc2)}
+pre{white-space:pre-wrap;background:#180f28;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px;min-height:120px}
+.val{color:var(--ink);font-weight:700}
+</style></head><body>
+<header><h1>AI Virtual <span>Try-On</span> Studio</h1>
+<p class="sub">Garment compositing · studio relighting · catwalk promo reel · ad copy — for small fashion shops.</p>
+<p class="note">🔒 <b>Privacy:</b> by default garment &amp; model photos are processed <b>client-side only, in your browser canvas — never uploaded.</b>
+<span class="badge" id="modeBadge">checking provider…</span></p>
+<p class="note" id="providerNote"></p></header>
+
+<div class="wrap">
+<section class="card"><h2>1 · Photos &amp; Garment Fit</h2>
+<label>Model photo (optional — sample figure drawn if none)</label><input type="file" id="modelFile" accept="image/*">
+<label>Garment photo (optional — sample kurti drawn if none)</label><input type="file" id="garmentFile" accept="image/*">
+<label>Garment X <span class="val" id="vx"></span></label><input type="range" id="gx" min="-200" max="200" value="0">
+<label>Garment Y <span class="val" id="vy"></span></label><input type="range" id="gy" min="-250" max="250" value="0">
+<label>Garment scale <span class="val" id="vs"></span></label><input type="range" id="gs" min="30" max="180" value="100">
+<label>Garment opacity <span class="val" id="vo"></span></label><input type="range" id="go" min="10" max="100" value="96">
+<label>Background-removal threshold <span class="val" id="vt"></span></label>
+<input type="range" id="thr" min="120" max="255" value="242">
+<p class="note">Segmentation <b>simulation</b>: pixels brighter than the threshold (near-white garment-photo background) become transparent, with a soft edge. It is a chroma/edge threshold, <b>not</b> AI matting — best with garments shot on white.</p>
+<button class="ghost" id="resetFit">Reset fit</button>
+<h2 style="margin-top:18px">AI Try-On (optional)</h2>
+<label>Garment category</label><select id="category"><option value="upper_body">Upper body</option><option value="lower_body">Lower body</option><option value="dresses">Dresses / saree</option></select>
+<button id="aiTryon" disabled>✨ Run AI try-on (IDM-VTON)</button>
+<button id="aiBg" class="ghost" disabled>AI remove garment background</button>
+<p class="note" id="aiNote">Needs both photos uploaded above. When a Replicate token is configured on the server, clicking an AI button sends the photos to Replicate for inference; otherwise the canvas simulation above is the fallback and nothing leaves this browser.</p>
+<img id="aiResult" alt="AI try-on result" style="width:100%;border-radius:12px;display:none;margin-top:8px">
+</section>
+
+<section class="card"><h2>Studio Preview</h2>
+<canvas id="stage" width="720" height="900"></canvas>
+<div style="text-align:center">
+<button id="playReel">▶ Play catwalk reel</button>
+<button id="dlPng" class="ghost">Download PNG</button>
+<button id="dlFrames" class="ghost">Export 6 reel frames</button>
+</div>
+<p class="note" id="reelNote">Reel = canvas pan/zoom keyframes (slow push-in + sway) over the composited still. Frame export downloads PNG stills you can stitch in any editor; true image-to-video needs an external video model.</p>
+</section>
+
+<section>
+<div class="card"><h2>2 · Scene &amp; Relighting</h2>
+<label>Background scene</label><div class="chips" id="scenes"></div>
+<label>Relight preset</label><div class="chips" id="presets"></div>
+<label>Brightness <span class="val" id="vb"></span></label><input type="range" id="bright" min="50" max="150" value="105">
+<label>Contrast <span class="val" id="vc"></span></label><input type="range" id="contrast" min="50" max="160" value="108">
+<label>Warmth <span class="val" id="vw"></span></label><input type="range" id="warm" min="0" max="100" value="15">
+<label>Vignette <span class="val" id="vv"></span></label><input type="range" id="vig" min="0" max="100" value="35">
+</div>
+<div class="card" style="margin-top:16px"><h2>3 · Ad Copy Generator</h2>
+<label>Product</label><input id="product" value="Banarasi Silk Saree - Maroon Gold Zari">
+<div class="row"><div><label>Price ₹</label><input id="price" type="number" value="2499"></div>
+<div><label>MRP ₹</label><input id="mrp" type="number" value="4999"></div></div>
+<label>Features (comma separated)</label><textarea id="features" rows="2">Pure silk feel fabric, Gold zari border, Blouse piece included</textarea>
+<div class="row"><div><label>Language</label><select id="lang"><option value="mix">Marathi + English mix</option><option value="mr">Marathi (Roman)</option><option value="en">English</option></select></div>
+<div><label>Platform</label><select id="platform"><option value="instagram">Instagram</option><option value="whatsapp">WhatsApp</option></select></div></div>
+<div class="row"><div><label>Shop</label><input id="shop" value="Prince Fashion Studio"></div>
+<div><label>Location</label><input id="location" value="Kolhapur"></div></div>
+<button id="genCopy">Generate ad copy</button><button class="ghost" id="copyBtn">Copy caption</button>
+<pre id="copyOut">Caption will appear here…</pre>
+<p class="note">Backend: template + keyword extraction (no LLM call), with hashtag &amp; promo-price logic.</p></div>
+</section></div>
+
+<script>
+const $=id=>document.getElementById(id), cv=$('stage'), ctx=cv.getContext('2d');
+const W=720,H=900; let modelImg=null, garmentImg=null, garmentCut=null, reelT=null, modelData=null, garmentData=null, aiConfigured=false;
+const SCENES={'Studio White':['#f7f3ee','#d9cfc4'],'Sunset':['#ff9a5c','#7b2d5e'],'Neon Night':['#12002e','#3b0066'],'Marigold Festive':['#ffb84d','#c93b2e'],'Runway Dark':['#2a2a33','#0b0b10']};
+const PRESETS={'Studio':{b:105,c:108,w:15,v:35,tint:'rgba(255,255,255,0)'},'Sunset':{b:102,c:105,w:65,v:45,tint:'rgba(255,140,60,.14)'},'Neon':{b:98,c:125,w:5,v:65,tint:'rgba(255,0,180,.13)'},'Soft Daylight':{b:112,c:96,w:25,v:15,tint:'rgba(180,220,255,.10)'}};
+let scene='Sunset', preset='Studio';
+function chips(el,obj,cur,fn){el.innerHTML='';Object.keys(obj).forEach(k=>{const b=document.createElement('button');b.textContent=k;if(k===cur)b.className='on';b.onclick=()=>fn(k);el.appendChild(b)})}
+function refreshChips(){chips($('scenes'),SCENES,scene,k=>{scene=k;refreshChips();draw()});
+ chips($('presets'),PRESETS,preset,k=>{preset=k;const p=PRESETS[k];$('bright').value=p.b;$('contrast').value=p.c;$('warm').value=p.w;$('vig').value=p.v;refreshChips();draw()})}
+function loadFile(input,cb){input.onchange=()=>{const f=input.files[0];if(!f)return;
+ const rd=new FileReader();rd.onload=()=>{const img=new Image();img.onload=()=>cb(img,rd.result);img.src=rd.result};rd.readAsDataURL(f)}}
+loadFile($('modelFile'),(img,data)=>{modelImg=img;modelData=data;draw()});
+loadFile($('garmentFile'),(img,data)=>{garmentImg=img;garmentData=data;cutGarment();draw()});
+function cutGarment(){ // chroma/edge threshold simulation on offscreen canvas
+ if(!garmentImg){garmentCut=null;return}
+ const c=document.createElement('canvas');c.width=garmentImg.naturalWidth;c.height=garmentImg.naturalHeight;
+ const x=c.getContext('2d');x.drawImage(garmentImg,0,0);
+ try{const d=x.getImageData(0,0,c.width,c.height),thr=+$('thr').value;
+  for(let i=0;i<d.data.length;i+=4){const r=d.data[i],g=d.data[i+1],b=d.data[i+2];
+   const lum=Math.min(r,g,b); // near-white background
+   if(lum>thr)d.data[i+3]=0; else if(lum>thr-25)d.data[i+3]=Math.round(255*(thr-lum)/25);}
+  x.putImageData(d,0,0);}catch(e){/* tainted canvas: keep original */}
+ garmentCut=c;}
+function drawSampleModel(x){ // drawn figure when no photo uploaded
+ x.fillStyle='#8d5a3b';x.beginPath();x.arc(W/2,215,62,0,7);x.fill();          // head
+ x.fillStyle='#241733';x.beginPath();x.arc(W/2,185,66,Math.PI,0);x.fill();    // hair
+ x.fillRect(W/2-70,180,26,190);x.fillRect(W/2+44,180,26,190);
+ x.fillStyle='#5b4a68';x.beginPath();x.moveTo(W/2-95,300);x.lineTo(W/2+95,300);
+ x.lineTo(W/2+70,640);x.lineTo(W/2-70,640);x.closePath();x.fill();             // torso/base dress
+ x.fillStyle='#8d5a3b';x.fillRect(W/2-125,310,34,270);x.fillRect(W/2+91,310,34,270); // arms
+ x.fillStyle='#3a2c4a';x.fillRect(W/2-62,640,48,220);x.fillRect(W/2+14,640,48,220);  // legs
+ x.fillStyle='#ff5c8a';x.fillRect(W/2-70,855,62,18);x.fillRect(W/2+8,855,62,18);}    // heels
+function drawSampleGarment(x,cx,cy,s){ // drawn kurti shape
+ x.save();x.translate(cx,cy);x.scale(s,s);
+ const g=x.createLinearGradient(0,-190,0,230);g.addColorStop(0,'#c2184f');g.addColorStop(1,'#7b1040');
+ x.fillStyle=g;x.beginPath();x.moveTo(-58,-185);x.quadraticCurveTo(0,-150,58,-185);
+ x.lineTo(118,-95);x.lineTo(82,-40);x.lineTo(88,225);x.lineTo(-88,225);x.lineTo(-82,-40);
+ x.lineTo(-118,-95);x.closePath();x.fill();
+ x.strokeStyle='#ffb84d';x.lineWidth=7;x.beginPath();x.moveTo(-88,205);x.lineTo(88,205);x.stroke();
+ x.fillStyle='#ffb84d';for(let i=-2;i<=2;i++){x.beginPath();x.arc(i*34,40,7,0,7);x.fill();
+  x.beginPath();x.arc(i*34,120,7,0,7);x.fill()} x.restore();}
+function render(t){ // t=null still, else 0..1 reel keyframe progress
+ const b=$('bright').value,c=$('contrast').value,w=$('warm').value,v=$('vig').value;
+ ctx.save();ctx.clearRect(0,0,W,H);
+ if(t!==null&&t!==undefined){const zoom=1+0.28*t,pan=Math.sin(t*Math.PI)*36;
+  ctx.translate(W/2+pan,H/2);ctx.scale(zoom,zoom);ctx.translate(-W/2,-H/2);}
+ const [c1,c2]=SCENES[scene],bg=ctx.createLinearGradient(0,0,0,H);
+ bg.addColorStop(0,c1);bg.addColorStop(1,c2);ctx.fillStyle=bg;ctx.fillRect(-200,-200,W+400,H+400);
+ ctx.fillStyle='rgba(0,0,0,.22)';ctx.beginPath();ctx.ellipse(W/2,868,215,30,0,0,7);ctx.fill(); // floor shadow
+ ctx.filter=`brightness(${b}%) contrast(${c}%) sepia(${w*0.55}%) saturate(${100+w*0.4}%)`;
+ if(modelImg){const s=Math.max(W/modelImg.naturalWidth,H/modelImg.naturalHeight);
+  ctx.drawImage(modelImg,(W-modelImg.naturalWidth*s)/2,(H-modelImg.naturalHeight*s)/2,modelImg.naturalWidth*s,modelImg.naturalHeight*s);}
+ else drawSampleModel(ctx);
+ ctx.globalAlpha=$('go').value/100;
+ const gx=W/2+ +$('gx').value, gy=470+ +$('gy').value, gs=$('gs').value/100;
+ if(garmentCut){const gw=380*gs,gh=gw*garmentCut.height/garmentCut.width;
+  ctx.drawImage(garmentCut,gx-gw/2,gy-gh/2,gw,gh);}
+ else drawSampleGarment(ctx,gx,gy,gs*1.05);
+ ctx.globalAlpha=1;ctx.filter='none';
+ ctx.fillStyle=PRESETS[preset].tint;ctx.fillRect(-200,-200,W+400,H+400); // relight tint
+ const vg=ctx.createRadialGradient(W/2,H/2,H*0.32,W/2,H/2,H*0.75);
+ vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,`rgba(0,0,0,${v/130})`);
+ ctx.fillStyle=vg;ctx.fillRect(-200,-200,W+400,H+400);
+ ctx.fillStyle='rgba(255,255,255,.92)';ctx.font='bold 30px system-ui';
+ ctx.fillText($('product').value.slice(0,34),28,H-58);
+ ctx.font='bold 34px system-ui';ctx.fillStyle='#ffb84d';
+ ctx.fillText('₹'+Number($('price').value||0).toLocaleString('en-IN'),28,H-18);
+ ctx.restore(); syncLabels();}
+function draw(){render(reelT)}
+function syncLabels(){$('vx').textContent=$('gx').value;$('vy').textContent=$('gy').value;
+ $('vs').textContent=$('gs').value+'%';$('vo').textContent=$('go').value+'%';$('vt').textContent=$('thr').value;
+ $('vb').textContent=$('bright').value;$('vc').textContent=$('contrast').value;
+ $('vw').textContent=$('warm').value;$('vv').textContent=$('vig').value;}
+['gx','gy','gs','go','bright','contrast','warm','vig','product','price'].forEach(id=>$(id).addEventListener('input',draw));
+$('thr').addEventListener('input',()=>{cutGarment();draw()});
+$('resetFit').onclick=()=>{$('gx').value=0;$('gy').value=0;$('gs').value=100;$('go').value=96;draw()};
+let playing=false;
+$('playReel').onclick=()=>{if(playing)return;playing=true;const t0=performance.now();
+ (function step(now){const t=Math.min(1,(now-t0)/4000);reelT=t;render(t);
+  if(t<1)requestAnimationFrame(step);else{playing=false;reelT=null;$('reelNote').textContent='Reel preview done (4s push-in + sway). Export frames to stitch a video.'}})(t0);};
+function download(name){const a=document.createElement('a');a.download=name;a.href=cv.toDataURL('image/png');a.click()}
+$('dlPng').onclick=()=>{reelT=null;render(null);download('tryon-look.png')};
+$('dlFrames').onclick=async()=>{for(let i=0;i<6;i++){render(i/5);download('reel-frame-'+(i+1)+'.png');
+ await new Promise(r=>setTimeout(r,350));}reelT=null;render(null);};
+$('genCopy').onclick=async()=>{$('copyOut').textContent='Generating…';
+ try{const r=await fetch('/api/adcopy',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({product:$('product').value,price:+$('price').value,mrp:+$('mrp').value||null,
+   features:$('features').value,lang:$('lang').value,platform:$('platform').value,
+   shop:$('shop').value,location:$('location').value})});
+  const d=await r.json();$('copyOut').textContent=r.ok?d.caption:('Error: '+d.error);}
+ catch(e){$('copyOut').textContent='Server unreachable — start with: python app.py'}};
+$('copyBtn').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($('copyOut').textContent);
+async function checkStatus(){try{const s=await (await fetch('/api/status')).json();
+ aiConfigured=!!s.replicate_configured;
+ $('modeBadge').textContent=aiConfigured?('AI mode: '+s.tryon_model+' via Replicate'):'Canvas simulation mode (no API token)';
+ $('providerNote').textContent=s.note;
+ $('aiTryon').disabled=!aiConfigured;$('aiBg').disabled=!aiConfigured;
+ if(!aiConfigured)$('aiNote').textContent='No REPLICATE_API_TOKEN on the server, so AI buttons are off and the canvas simulation is used. Set the token (see README) to enable real IDM-VTON try-on — then clicking sends photos to Replicate.';
+ }catch(e){$('modeBadge').textContent='Canvas simulation mode'}}
+async function aiCall(path,body){$('aiNote').textContent='Running model… this can take a minute.';
+ try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const d=await r.json();
+  if(r.ok&&d.result_url){$('aiResult').src=d.result_url;$('aiResult').style.display='block';
+   $('aiNote').textContent='Done ('+d.status+'). Result from '+d.provider+'.';}
+  else $('aiNote').textContent='Provider: '+(d.error||d.status||'no result yet')+(d.fallback?' — canvas fallback still available above.':'');
+ }catch(e){$('aiNote').textContent='Request failed — canvas simulation still available above.'}}
+$('aiTryon').onclick=()=>{if(!modelData||!garmentData){$('aiNote').textContent='Upload both a model photo and a garment photo first.';return}
+ aiCall('/api/tryon',{human_image:modelData,garment_image:garmentData,category:$('category').value})};
+$('aiBg').onclick=()=>{if(!garmentData){$('aiNote').textContent='Upload a garment photo first.';return}
+ aiCall('/api/remove-bg',{image:garmentData})};
+refreshChips();draw();checkStatus();
+</script></body></html>

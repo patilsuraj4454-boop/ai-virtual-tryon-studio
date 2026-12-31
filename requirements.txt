@@ -1,0 +1,2 @@
+# No third-party dependencies: Python 3.11+ standard library only.
+# pytest is only needed to run the test suite.
